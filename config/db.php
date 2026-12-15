@@ -11,7 +11,7 @@ function getDatabase(): PDO
     $name     = getenv('DB_NAME');
     $user     = getenv('DB_USER');
     $password = getenv('DB_PASSWORD');
-    $caPath   = dirname(__DIR__) . '/certs/ca.pem';
+    $caPath   = dirname(__DIR__) . '/certs/isrgrootx1.pem';
 
     $dsn = "mysql:host=$host;port=$port;dbname=$name;charset=utf8mb4";
 

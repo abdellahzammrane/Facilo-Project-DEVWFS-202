@@ -310,23 +310,16 @@
                 <h2 id="formTitle">Create an ad</h2>
                 <form class="ad-form" id="form"><input type="hidden" id="adId">
                     <label>Ad title<input id="title" required maxlength="90"></label>
-                    <label>Category<select id="category" required>
-                            <option value="">Choose</option>
-                            <option>Electronics</option>
-                            <option>Fashion</option>
-                            <option>Home &amp; Living</option>
-                            <option>Digital Assets</option>
-                            <option>Automotive</option>
-                            <option>Other</option>
-                        </select></label>
+                    <label>Category<select id="category" required><option value="">Loading...</option></select></label>
                     <label>Price (MAD)<input id="price" type="number" min="0" step=".01" required></label>
+                    <label>City<input id="city" required maxlength="100"></label>
                     <label>Situation<select id="situation">
                             <option value="active">Active</option>
                             <option value="paused">Paused</option>
                             <option value="sold">Sold</option>
                         </select></label>
-                    <label class="full">Image file (optional)<input id="image" type="file" accept="image/*"><small>Choose an image from your device. When editing, leave this empty to keep the current image.</small></label>
-                    <label class="full">Description<textarea id="description" maxlength="500"></textarea></label>
+                    <label class="full">Images (optional, up to 5, 4 MB total)<input id="image" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>Choose an image from your device. When editing, new images are added to the existing ones.</small></label>
+                    <label class="full">Description<textarea id="description" maxlength="5000" required></textarea></label>
                     <div class="form-actions"><button class="btn btn-outline-brand" id="cancel"
                             type="button">Cancel</button><button class="btn btn-brand" id="save" type="submit">Publish
                             ad</button></div>
@@ -339,13 +332,14 @@
                         type="button">Paused</button><button class="filter" data-filter="sold"
                         type="button">Sold</button></div><span class="count" id="count" aria-live="polite"></span>
             </div>
+            <p class="note" id="msg" aria-live="polite" style="color:var(--bronze)"></p>
             <section class="grid" id="grid" aria-label="Your ads"></section>
             <section class="empty" id="empty" hidden>
                 <h2 id="emptyTitle">No ads yet</h2>
                 <p id="emptyText">Publish your first ad and manage it here.</p><button class="btn btn-brand"
                     id="emptyCreate" type="button">Create your first ad</button>
             </section>
-            <p class="note">Ads are saved in this browser on this device.</p>
+            <p class="note">Ads are saved to your Facilo account and expire after 30 days unless you extend them.</p>
         </div>
     </main>
     <footer class="site-footer">
@@ -370,35 +364,104 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         (() => {
-            const key = "facilo-ads", grid = document.querySelector("#grid"), panel = document.querySelector("#panel"), form = document.querySelector("#form");
-            let ads = [], filter = "all";
-            try { ads = JSON.parse(localStorage.getItem(key) || "[]"); if (!Array.isArray(ads)) ads = [] } catch (_) { ads = [] }
+            const $ = s => document.querySelector(s), API = "/api/ads.php", grid = $("#grid"), panel = $("#panel"), form = $("#form"), msg = $("#msg");
+            const UI = { active: "active", hidden: "paused", sold: "sold" }, TO_API = { active: "active", paused: "hidden", sold: "sold" };
+            let ads = [], filter = "all", cats = {}, loggedIn = true;
             const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-            const saveAll = () => { try { localStorage.setItem(key, JSON.stringify(ads)); return true } catch (_) { alert("Could not save. Check browser storage settings."); return false } };
+            const say = (m, html) => { if (html) msg.innerHTML = m; else msg.textContent = m || "" };
+            const api = async (url, opts = {}) => {
+                const res = await fetch(url, { credentials: "same-origin", ...opts });
+                let d = {}; try { d = await res.json() } catch (_) { }
+                if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e }
+                if (!res.ok || !d.success) throw new Error(d.message || ("Server error (" + res.status + ")"));
+                return d;
+            };
+            const needLogin = () => { loggedIn = false; ads = []; render(); say('Log in to create and manage your ads. <a href="login.html">Log in</a>', true) };
+            const loadCats = async () => {
+                const d = await api(API + "?action=categories"), sel = $("#category");
+                sel.innerHTML = '<option value="">Choose</option>';
+                d.categories.forEach(p => {
+                    cats[p.id] = p.name;
+                    if (p.children.length) {
+                        const g = document.createElement("optgroup"); g.label = p.name;
+                        g.append(new Option(p.name + " (general)", p.id));
+                        p.children.forEach(c => { cats[c.id] = c.name; g.append(new Option(c.name, c.id)) });
+                        sel.append(g);
+                    } else sel.append(new Option(p.name, p.id));
+                });
+                if (!d.categories.length) say("No categories found in the database yet.");
+            };
+            const loadAds = async () => {
+                const d = await api(API + "?action=mine");
+                ads = d.ads.map(a => ({ ...a, status: UI[a.status] || a.status, category: cats[a.category_id] || "", expired: Number(a.expired) === 1 }));
+                render();
+            };
             const render = () => {
                 const rows = ads.filter(a => filter === "all" || a.status === filter);
-                grid.innerHTML = rows.map(a => '<article class="card-ad" data-id="' + esc(a.id) + '">' + (a.image ? '<img class="pic" src="' + esc(a.image) + '" alt="" onerror="this.style.display=\'none\'">' : '<div class="pic placeholder"><i class="fa-regular fa-image"></i></div>') + '<div><div class="meta"><span>' + esc(a.category) + '</span><span class="status">' + esc(a.status) + '</span></div><h2>' + esc(a.title) + '</h2><span class="price">' + new Intl.NumberFormat().format(Number(a.price) || 0) + ' MAD</span><p class="desc">' + esc(a.description || "No description added.") + '</p><div class="actions"><button class="act" data-edit="' + esc(a.id) + '" type="button">Edit</button><select class="act" data-status="' + esc(a.id) + '" aria-label="Change situation">' + ["active", "paused", "sold"].map(s => '<option value="' + s + '" ' + (a.status === s ? "selected" : "") + '>' + s + '</option>').join("") + '</select><button class="act" data-delete="' + esc(a.id) + '" type="button">Delete</button></div></div></article>').join("");
-                document.querySelector("#count").textContent = rows.length + " " + (rows.length === 1 ? "ad" : "ads");
-                document.querySelector("#empty").hidden = rows.length > 0;
-                document.querySelector("#emptyTitle").textContent = ads.length && filter !== "all" ? "No " + filter + " ads" : "No ads yet";
-                document.querySelector("#emptyText").textContent = ads.length && filter !== "all" ? "Try a different status filter." : "Publish your first ad and manage it here.";
-                document.querySelector("#emptyCreate").hidden = ads.length > 0;
+                grid.innerHTML = rows.map(a => '<article class="card-ad" data-id="' + esc(a.id) + '">' + (a.image ? '<img class="pic" src="' + esc(a.image) + '" alt="" onerror="this.style.display=\'none\'">' : '<div class="pic placeholder"><i class="fa-regular fa-image"></i></div>') +
+                    '<div><div class="meta"><span>' + esc(a.category) + '</span><span class="status">' + esc(a.expired ? a.status + " · expired" : a.status) + '</span></div><h2>' + esc(a.title) + '</h2><span class="price">' + new Intl.NumberFormat().format(Number(a.price) || 0) + ' MAD</span>' +
+                    '<p class="desc">' + esc(a.city || "") + (a.expires_at ? " · expires " + esc(String(a.expires_at).slice(0, 10)) : "") + '</p><div class="actions"><button class="act" data-edit="' + esc(a.id) + '" type="button">Edit</button>' +
+                    '<select class="act" data-status="' + esc(a.id) + '" aria-label="Change situation">' + ["active", "paused", "sold"].map(s => '<option value="' + s + '" ' + (a.status === s ? "selected" : "") + '>' + s + '</option>').join("") + '</select>' +
+                    '<button class="act" data-extend="' + esc(a.id) + '" type="button">Extend 30 days</button><button class="act" data-delete="' + esc(a.id) + '" type="button">Delete</button></div></div></article>').join("");
+                $("#count").textContent = rows.length + " " + (rows.length === 1 ? "ad" : "ads");
+                $("#empty").hidden = rows.length > 0 || !loggedIn;
+                $("#emptyTitle").textContent = ads.length && filter !== "all" ? "No " + filter + " ads" : "No ads yet";
+                $("#emptyText").textContent = ads.length && filter !== "all" ? "Try a different status filter." : "Publish your first ad and manage it here.";
+                $("#emptyCreate").hidden = ads.length > 0;
             };
-            const open = (a) => {
-                form.reset(); document.querySelector("#adId").value = a ? a.id : "";
-                document.querySelector("#formTitle").textContent = a ? "Edit ad" : "Create an ad";
-                document.querySelector("#save").textContent = a ? "Save changes" : "Publish ad";
-                if (a) { document.querySelector("#title").value = a.title; document.querySelector("#category").value = a.category; document.querySelector("#price").value = a.price; document.querySelector("#situation").value = a.status; document.querySelector("#description").value = a.description || "" }
-                panel.classList.add("open"); panel.scrollIntoView({ behavior: "smooth" }); document.querySelector("#title").focus({ preventScroll: true });
+            const open = async (a) => {
+                if (!loggedIn) return needLogin();
+                form.reset(); $("#adId").value = a ? a.id : "";
+                $("#formTitle").textContent = a ? "Edit ad" : "Create an ad";
+                $("#save").textContent = a ? "Save changes" : "Publish ad";
+                if (a) {
+                    let full = a; try { full = (await api(API + "?action=get&id=" + a.id)).ad } catch (_) { }
+                    $("#title").value = a.title; $("#category").value = a.category_id; $("#price").value = a.price; $("#city").value = a.city || "";
+                    $("#situation").value = a.status; $("#description").value = full.description || "";
+                }
+                panel.classList.add("open"); panel.scrollIntoView({ behavior: "smooth" }); $("#title").focus({ preventScroll: true });
             };
             const close = () => { panel.classList.remove("open"); form.reset() };
-            document.querySelector("#newAd").onclick = () => open(null); document.querySelector("#emptyCreate").onclick = () => open(null); document.querySelector("#cancel").onclick = close;
-            form.onsubmit = async e => { e.preventDefault(); if (!form.reportValidity()) return; const input = document.querySelector("#image"), file = input.files[0], old = ads.find(x => x.id === document.querySelector("#adId").value); let image = old ? old.image || "" : ""; if (file) { if (!file.type.startsWith("image/")) { alert("Choose an image file."); return } if (file.size > 2 * 1024 * 1024) { alert("Choose an image smaller than 2 MB."); return } try { image = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error("read failed")); reader.readAsDataURL(file) }) } catch (_) { alert("The image could not be read. Try another file."); return } } const id = document.querySelector("#adId").value || ("ad-" + Date.now()); const a = { id, title: document.querySelector("#title").value.trim(), category: document.querySelector("#category").value, price: Number(document.querySelector("#price").value), status: document.querySelector("#situation").value, image, description: document.querySelector("#description").value.trim() }; const i = ads.findIndex(x => x.id === id); if (i < 0) ads.unshift(a); else ads[i] = a; if (saveAll()) { close(); render() } }; grid.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.edit) open(ads.find(a => a.id === b.dataset.edit)); if (b.dataset.delete) { const a = ads.find(x => x.id === b.dataset.delete); if (a && confirm('Delete "' + a.title + '"?')) { ads = ads.filter(x => x.id !== a.id); if (saveAll()) render() } } };
-            grid.onchange = e => { const s = e.target.closest("[data-status]"); if (!s) return; const a = ads.find(x => x.id === s.dataset.status); if (a) { a.status = s.value; if (saveAll()) render() } };
+            $("#newAd").onclick = () => open(null); $("#emptyCreate").onclick = () => open(null); $("#cancel").onclick = close;
+            form.onsubmit = async e => {
+                e.preventDefault(); if (!form.reportValidity()) return;
+                const files = [...$("#image").files].slice(0, 5), total = files.reduce((s, f) => s + f.size, 0);
+                if (files.some(f => !/^image\/(jpeg|png|webp)$/.test(f.type))) return alert("Choose JPG, PNG or WEBP images.");
+                if (total > 4 * 1024 * 1024) return alert("Images are too heavy: 4 MB maximum in total.");
+                const id = $("#adId").value, situation = $("#situation").value, fd = new FormData();
+                fd.append("title", $("#title").value.trim()); fd.append("description", $("#description").value.trim());
+                fd.append("price", $("#price").value); fd.append("city", $("#city").value.trim()); fd.append("category_id", $("#category").value);
+                if (id) fd.append("status", TO_API[situation]);
+                files.forEach(f => fd.append("images[]", f));
+                const save = $("#save"); save.disabled = true; say("Saving...");
+                try {
+                    if (id) await api(API + "?action=update&id=" + id, { method: "POST", body: fd });
+                    else {
+                        const d = await api(API + "?action=create", { method: "POST", body: fd });
+                        if (situation !== "active") { const s = new FormData(); s.append("status", TO_API[situation]); await api(API + "?action=update&id=" + d.id, { method: "POST", body: s }) }
+                    }
+                    close(); await loadAds(); say(id ? "Ad updated." : "Ad published.");
+                } catch (err) { if (err.auth) needLogin(); else say(err.message) }
+                save.disabled = false;
+            };
+            grid.onchange = async e => {
+                const s = e.target.closest("[data-status]"); if (!s) return;
+                const fd = new FormData(); fd.append("status", TO_API[s.value]);
+                try { await api(API + "?action=update&id=" + s.dataset.status, { method: "POST", body: fd }); await loadAds(); say("Status updated.") } catch (err) { if (err.auth) needLogin(); else { say(err.message); loadAds() } }
+            };
+            grid.onclick = async e => {
+                const ed = e.target.closest("[data-edit]"), ex = e.target.closest("[data-extend]"), de = e.target.closest("[data-delete]");
+                try {
+                    if (ed) return open(ads.find(x => String(x.id) === ed.dataset.edit));
+                    if (ex) { await api(API + "?action=extend&id=" + ex.dataset.extend, { method: "POST" }); await loadAds(); say("Ad extended by 30 days.") }
+                    if (de) { if (!confirm("Delete this ad permanently?")) return; await api(API + "?action=delete&id=" + de.dataset.delete, { method: "POST" }); await loadAds(); say("Ad deleted.") }
+                } catch (err) { if (err.auth) needLogin(); else say(err.message) }
+            };
             document.querySelectorAll(".filter").forEach(b => b.onclick = () => { filter = b.dataset.filter; document.querySelectorAll(".filter").forEach(x => x.classList.toggle("active", x === b)); render() });
-            const toggle = document.querySelector("#themeToggle"), sync = () => { const light = document.documentElement.dataset.theme === "light"; toggle.setAttribute("aria-pressed", light); toggle.querySelector(".theme-toggle-label").textContent = light ? "Light" : "Dark"; document.querySelector("#themeColorMeta").content = light ? "#FAF6F0" : "#1E120B" };
+            const toggle = $("#themeToggle"), sync = () => { const light = document.documentElement.dataset.theme === "light"; toggle.setAttribute("aria-pressed", light); toggle.querySelector(".theme-toggle-label").textContent = light ? "Light" : "Dark"; $("#themeColorMeta").content = light ? "#FAF6F0" : "#1E120B" };
             toggle.onclick = () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === "light" ? "dark" : "light"; try { localStorage.setItem("facilo-theme", document.documentElement.dataset.theme) } catch (_) { } sync() };
-            sync(); document.querySelector("#year").textContent = new Date().getFullYear(); render();
+            sync(); $("#year").textContent = new Date().getFullYear(); render();
+            (async () => { try { await loadCats(); await loadAds() } catch (err) { if (err.auth) needLogin(); else say(err.message) } })();
         })();
     </script>
 <script src="js/effects.js" defer></script><script src="js/account-menu.js" defer></script></body>

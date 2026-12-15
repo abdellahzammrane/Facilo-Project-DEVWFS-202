@@ -164,9 +164,20 @@ function authPage(){
   ${isLogin?`<div class="or">or</div><div class="two">${d.social.map(s=>`<button class="btn ghost soc" style="border-color:var(--lineg)">${s}</button>`).join('')}</div>`:''}
   <p style="text-align:center;font-size:.9rem;color:var(--sub);margin-top:24px">${d.switch.text} <a class="lnk" href="${sw.file}">${d.switch.label}</a></p></div></div>`;
   const form=$('form');
-  form.onsubmit=e=>{e.preventDefault();const m=validate(form,d);if(m)return fail(form,m);
-    form.querySelector('.err').classList.add('hide');form.reset();toast(d.successMessage);
-    if(d.redirect)setTimeout(()=>location.href=d.redirect,1400)};
+  form.onsubmit=async e=>{e.preventDefault();const m=validate(form,d);if(m)return fail(form,m);
+    form.querySelector('.err').classList.add('hide');
+    const btn=form.querySelector('button[type=submit]');btn.disabled=true;
+    try{
+      const email=form.email.value.trim(),password=form.password.value;
+      const body=isLogin?{email,password}:{name:form.fullname.value.trim(),email,password};
+      const res=await fetch('/api/auth.php?action='+(isLogin?'login':'register'),{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});
+      let data={};try{data=await res.json()}catch(_){}
+      if(!res.ok||!data.success){btn.disabled=false;return fail(form,data.message||('Server error ('+res.status+')'))}
+      try{const u=data.user||{},old=JSON.parse(localStorage.getItem('facilo-profile')||'{}')||{};localStorage.setItem('facilo-profile',JSON.stringify({...old,name:u.name||old.name||'',email:u.email||old.email||''}))}catch(_){}
+      form.reset();toast(d.successMessage);
+      if(d.redirect)setTimeout(()=>location.href=d.redirect,1000)
+    }catch(err){fail(form,'Cannot reach the server. Check your connection.')}
+    btn.disabled=false};
   if(isLogin){$('#forgot').onclick=()=>toast(d.forgotMessage);document.querySelectorAll('.soc').forEach(b=>b.onclick=()=>toast(b.textContent+' '+d.socialMessage))}}
 function dashPage(){
   const A=CONFIG.admin,D=CONFIG.dashboard;let admin=false;
