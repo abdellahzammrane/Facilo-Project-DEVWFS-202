@@ -1,6 +1,7 @@
 {
   "require": {
     "cloudinary/cloudinary_php": "^3.0",
-    "firebase/php-jwt": "^7.0"
+    "firebase/php-jwt": "^7.0",
+    "mongodb/mongodb": "^2.5"
   }
 }
