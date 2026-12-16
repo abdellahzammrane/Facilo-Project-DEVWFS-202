@@ -40,3 +40,13 @@ function mongo_save_annonce_validee(array $annonce): bool
 {
     return (bool)(mongo_bridge('POST', ['annonce' => $annonce])['inserted'] ?? false);
 }
+
+// Copie plusieurs annonces d'un coup (synchronisation) : retourne ['inserted' => n, 'already' => m]
+function mongo_save_annonces_validees(array $annonces): array
+{
+    if (!$annonces) {
+        return ['inserted' => 0, 'already' => 0];
+    }
+    $r = mongo_bridge('POST', ['annonces' => array_values($annonces)]);
+    return ['inserted' => (int)($r['inserted'] ?? 0), 'already' => (int)($r['already'] ?? 0)];
+}

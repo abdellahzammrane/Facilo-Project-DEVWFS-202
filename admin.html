@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administration – Validation des annonces</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#222}
+  h1{font-size:1.4rem} h2{font-size:1.1rem;margin-top:28px}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{padding:8px;border-bottom:1px solid #e3e3e3;text-align:left}
+  button{padding:6px 12px;border:0;border-radius:6px;cursor:pointer;color:#fff}
+  .ok{background:#1a8f4c}.ko{background:#c0392b}.sync{background:#2c5fd0}
+  #msg{padding:10px;border-radius:6px;margin:12px 0;display:none}
+  .good{background:#e6f6ec}.bad{background:#fdeaea}.muted{color:#777}
+</style>
+</head>
+<body>
+<h1>Validation des annonces</h1>
+<div id="msg"></div>
+
+<h2>En attente <span id="nPending" class="muted"></span></h2>
+<table><thead><tr><th>#</th><th>Titre</th><th>Catégorie</th><th>Ville</th><th>Prix</th><th>Vendeur</th><th></th></tr></thead>
+<tbody id="pending"></tbody></table>
+
+<h2>Validées (copiées dans MongoDB) <span id="nValid" class="muted"></span>
+  <button class="sync" onclick="syncAll()">Synchroniser avec MongoDB</button></h2>
+<table><thead><tr><th>#</th><th>Titre</th><th>Catégorie</th><th>Ville</th><th>Prix</th><th>Vendeur</th></tr></thead>
+<tbody id="valid"></tbody></table>
+
+<script>
+const API = '/api/admin.php';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function show(text, good = true) {
+  const m = document.getElementById('msg');
+  m.textContent = text; m.className = good ? 'good' : 'bad'; m.style.display = 'block';
+}
+
+async function call(action, method = 'GET', id = null) {
+  const r = await fetch(`${API}?action=${action}` + (id ? `&id=${id}` : ''), { method, credentials: 'include' });
+  const d = await r.json().catch(() => ({ success: false, message: 'Réponse invalide.' }));
+  if (r.status === 401) { location.href = 'login.html'; throw new Error('401'); }
+  if (!d.success) { show(d.message || 'Erreur.', false); throw new Error(d.message); }
+  return d;
+}
+
+const row = (a, actions = '') => `<tr><td>${a.id}</td><td>${esc(a.title)}</td><td>${esc(a.category_name)}</td>
+  <td>${esc(a.city)}</td><td>${Number(a.price).toLocaleString('fr-FR')} DH</td><td>${esc(a.seller_name)}</td>${actions}</tr>`;
+
+async function load() {
+  const [p, v] = await Promise.all([call('pending'), call('validated')]);
+  document.getElementById('nPending').textContent = `(${p.ads.length})`;
+  document.getElementById('nValid').textContent = `(${v.ads.length})`;
+  document.getElementById('pending').innerHTML = p.ads.map(a => row(a,
+    `<td><button class="ok" onclick="act('validate',${a.id})">Valider</button>
+         <button class="ko" onclick="act('reject',${a.id})">Refuser</button></td>`)).join('')
+    || '<tr><td colspan="7" class="muted">Aucune annonce en attente.</td></tr>';
+  document.getElementById('valid').innerHTML = v.ads.map(a => row(a)).join('')
+    || '<tr><td colspan="6" class="muted">Aucune annonce validée.</td></tr>';
+}
+
+async function act(action, id) {
+  try { const d = await call(action, 'POST', id); show(d.message, d.mongo_synced !== false); await load(); } catch (e) {}
+}
+async function syncAll() {
+  try { const d = await call('sync', 'POST'); show(`${d.message} Nouvelles : ${d.inserted}, déjà présentes : ${d.already}.`); } catch (e) {}
+}
+load().catch(() => {});
+</script>
+</body>
+</html>

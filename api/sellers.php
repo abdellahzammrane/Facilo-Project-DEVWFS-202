@@ -19,7 +19,7 @@ if (!$seller) {
 $ads = $pdo->prepare(
     "SELECT a.id, a.title, a.price, a.city, a.created_at,
             (SELECT image_url FROM ad_images WHERE ad_id = a.id ORDER BY id LIMIT 1) AS image
-     FROM ads a WHERE a.user_id = ? AND a.status = 'active' AND a.expires_at > NOW() ORDER BY a.created_at DESC"
+     FROM ads a WHERE a.user_id = ? AND a.status = 'active' AND a.validation_status = 'validee' AND a.expires_at > NOW() ORDER BY a.created_at DESC"
 );
 $ads->execute([$id]);
 $list = $ads->fetchAll();

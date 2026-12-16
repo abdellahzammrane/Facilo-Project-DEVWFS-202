@@ -55,7 +55,7 @@ if ($action === 'list' && method() === 'GET') {
     $offset = ($page - 1) * $limit;
 
     // Les annonces expirées ne sont plus visibles
-    $where  = ["a.status = 'active'", 'a.expires_at > NOW()'];
+    $where  = ["a.status = 'active'", "a.validation_status = 'validee'", 'a.expires_at > NOW()'];
     $params = [];
 
     if (!empty($_GET['q'])) {
@@ -100,7 +100,7 @@ if ($action === 'list' && method() === 'GET') {
 if ($action === 'get' && method() === 'GET') {
     $id = (int)($_GET['id'] ?? 0);
     $stmt = $pdo->prepare(
-        'SELECT a.id, a.title, a.description, a.price, a.city, a.status, a.created_at,
+        'SELECT a.id, a.title, a.description, a.price, a.city, a.status, a.validation_status, a.created_at,
                 a.ad_type, a.ad_year, a.expires_at, (a.expires_at <= NOW()) AS expired,
                 a.category_id, c.name AS category_name,
                 c.parent_id AS parent_category_id, pc.name AS parent_category_name,
@@ -116,7 +116,7 @@ if ($action === 'get' && method() === 'GET') {
     $ad = $stmt->fetch();
 
     // Une annonce non active ou expirée n'est visible que par son propriétaire
-    $hidden = $ad && ($ad['status'] !== 'active' || (int)$ad['expired'] === 1);
+    $hidden = $ad && ($ad['status'] !== 'active' || $ad['validation_status'] !== 'validee' || (int)$ad['expired'] === 1);
     if (!$ad || ($hidden && (int)$ad['seller_id'] !== current_user_id())) {
         fail('Annonce introuvable.', 404);
     }
@@ -133,7 +133,7 @@ if ($action === 'get' && method() === 'GET') {
 if ($action === 'mine' && method() === 'GET') {
     $uid  = require_auth();
     $stmt = $pdo->prepare(
-        "SELECT a.id, a.title, a.price, a.city, a.status, a.category_id, a.created_at,
+        "SELECT a.id, a.title, a.price, a.city, a.status, a.validation_status, a.category_id, a.created_at,
                 a.ad_type, a.ad_year, a.expires_at, (a.expires_at <= NOW()) AS expired,
                 (SELECT image_url FROM ad_images WHERE ad_id = a.id ORDER BY id LIMIT 1) AS image
          FROM ads a WHERE a.user_id = ? ORDER BY a.created_at DESC"

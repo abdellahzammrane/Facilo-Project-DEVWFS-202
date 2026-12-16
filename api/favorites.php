@@ -11,7 +11,7 @@ if ($action === 'list' && method() === 'GET') {
         "SELECT a.id, a.title, a.price, a.city, a.status, a.created_at,
                 (SELECT image_url FROM ad_images WHERE ad_id = a.id ORDER BY id LIMIT 1) AS image
          FROM favorites f JOIN ads a ON a.id = f.ad_id
-         WHERE f.user_id = ? AND a.status = 'active' AND a.expires_at > NOW()
+         WHERE f.user_id = ? AND a.status = 'active' AND a.validation_status = 'validee' AND a.expires_at > NOW()
          ORDER BY f.created_at DESC"
     );
     $stmt->execute([$uid]);
