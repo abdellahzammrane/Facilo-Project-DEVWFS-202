@@ -1,31 +1,43 @@
 <?php
-use MongoDB\Client;
-use MongoDB\Collection;
-use MongoDB\Database;
+// Accès à MongoDB Atlas via le pont Node (api/mongo-bridge.js).
+// Variables Vercel : MONGO_BRIDGE_URL (ex. https://mon-projet.vercel.app/api/mongo-bridge)
+//                    MONGO_BRIDGE_SECRET (même valeur que côté pont)
 
-const MONGO_DB_NAME = 'facilo_db';
-const MONGO_COLLECTION = 'annonces_validees';
-
-// Connexion MongoDB Atlas (une seule instance par requête)
-function getMongoDatabase(): Database
+function mongo_bridge(string $method, ?array $payload = null): array
 {
-    static $db = null;
-    if ($db instanceof Database) {
-        return $db;
+    $url    = getenv('MONGO_BRIDGE_URL');
+    $secret = getenv('MONGO_BRIDGE_SECRET');
+    if (!$url || !$secret) {
+        throw new RuntimeException('MONGO_BRIDGE_URL / MONGO_BRIDGE_SECRET manquant');
     }
 
-    $uri = getenv('MONGODB_URI');
-    if (!$uri) {
-        throw new RuntimeException('MONGODB_URI manquant');
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST  => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'X-Bridge-Secret: ' . $secret],
+    ]);
+    if ($payload !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload, JSON_UNESCAPED_UNICODE));
     }
+    $body   = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err    = curl_error($ch);
+    curl_close($ch);
 
-    $client = new Client($uri, ['serverSelectionTimeoutMS' => 5000]);
-    $db = $client->selectDatabase(MONGO_DB_NAME);
-    return $db;
+    if ($body === false) {
+        throw new RuntimeException('Pont MongoDB injoignable : ' . $err);
+    }
+    $data = json_decode($body, true);
+    if ($status !== 200 || !is_array($data) || empty($data['success'])) {
+        throw new RuntimeException('Pont MongoDB : HTTP ' . $status . ' ' . substr((string)$body, 0, 200));
+    }
+    return $data;
 }
 
-// Collection des annonces validées
-function getAnnoncesValidees(): Collection
+// Copie une annonce validée dans MongoDB (sans doublon grâce à annonce_id)
+function mongo_save_annonce_validee(array $annonce): bool
 {
-    return getMongoDatabase()->selectCollection(MONGO_COLLECTION);
+    return (bool)(mongo_bridge('POST', ['annonce' => $annonce])['inserted'] ?? false);
 }
