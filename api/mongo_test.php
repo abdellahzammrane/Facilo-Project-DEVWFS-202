@@ -3,7 +3,15 @@
 require __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../config/mongodb.php';
 
-$result = ['extension_mongodb' => extension_loaded('mongodb')];
+$extDir = (string)ini_get('extension_dir');
+$result = [
+    'extension_mongodb' => extension_loaded('mongodb'),
+    'php_version'       => PHP_VERSION,
+    'extension_dir'     => $extDir,
+    'mongo_files'       => array_map('basename', glob($extDir . '/*mongo*') ?: []),
+    'loaded_ini'        => php_ini_loaded_file() ?: null,
+    'scanned_ini'       => php_ini_scanned_files() ?: null,
+];
 if (!$result['extension_mongodb']) {
     ok($result);
 }
